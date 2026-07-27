@@ -1,0 +1,82 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "criscross"
+dynamic = ["version"]
+description = "CPU-friendly sequence-only CRISCross off-target prediction (scikit-learn-style API). Ships compressed weights in-wheel; genome scanning via criscross.offinder bundles Cas-OFFinder and installs a CPU OpenCL stack on Linux x86_64."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "CRISCross CPU contributors" },
+]
+keywords = ["crispr", "off-target", "deep-learning", "bioinformatics", "transformer"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "torch>=2.0",
+    "numpy>=1.23",
+    "pandas>=1.5",
+    "pyfaidx>=0.7",
+    "zstandard>=0.21",
+    "pocl-binary-distribution>=1.2; platform_system == 'Linux' and platform_machine == 'x86_64'",
+]
+
+[project.optional-dependencies]
+# Legacy marker extra (kept for docs); offinder deps are now in core dependencies on Linux x86_64.
+offinder = []
+test = [
+    "pytest>=7",
+    "torchmetrics>=1.0",
+]
+
+[project.scripts]
+criscross = "criscross.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/alexv-/criscross"
+Issues = "https://github.com/alexv-/criscross/issues"
+
+[tool.hatch.version]
+path = "src/criscross/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/criscross"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/criscross/_weights/criscross_seqonly_finetuned.fp16.pt.zst" = "criscross/_weights/criscross_seqonly_finetuned.fp16.pt.zst"
+"src/criscross/_cas_offinder/cas-offinder_linux_x86-64" = "criscross/_cas_offinder/cas-offinder_linux_x86-64"
+"src/criscross/_cas_offinder/cas-offinder_macos_x86-64" = "criscross/_cas_offinder/cas-offinder_macos_x86-64"
+"src/criscross/_cas_offinder/cas-offinder_windows_x86-64.exe" = "criscross/_cas_offinder/cas-offinder_windows_x86-64.exe"
+"src/criscross/_cas_offinder/README.txt" = "criscross/_cas_offinder/README.txt"
+"src/criscross/_opencl/README.txt" = "criscross/_opencl/README.txt"
+"src/criscross/_opencl/linux_x86_64/libOpenCL.so.1.0.0" = "criscross/_opencl/linux_x86_64/libOpenCL.so.1.0.0"
+"src/criscross/_opencl/linux_x86_64/libOpenCL.so.1" = "criscross/_opencl/linux_x86_64/libOpenCL.so.1"
+"src/criscross/_opencl/linux_x86_64/libOpenCL.so" = "criscross/_opencl/linux_x86_64/libOpenCL.so"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "src/criscross",
+    "tests",
+    "examples",
+    "README.md",
+    "LICENSE",
+    "pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+markers = [
+    "slow: end-to-end tests that run the model on the full test set (a few seconds on CPU)",
+]

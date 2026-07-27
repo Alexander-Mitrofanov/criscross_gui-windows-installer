@@ -1,0 +1,52 @@
+# Windows GUI installer for CRISCross (conda constructor).
+# Build: pwsh -File build_installer.ps1 (from repo root or this directory)
+
+name: CRISCross
+version: 0.1.11
+company: CRISCross CPU contributors
+license_file: ../criscross/LICENSE
+
+channels:
+  - conda-forge
+
+environment_file: environment.win.yml
+
+installer_type: exe
+default_prefix: "%USERPROFILE%\\criscross"
+
+# Add Scripts + Library\bin to PATH so `criscross` works in new terminals.
+initialize_conda: classic
+initialize_by_default: true
+register_python: false
+check_path_length: false
+
+post_install: post_install.bat
+post_install_desc: Install PyTorch (CPU) and the CRISCross package
+
+# Removes the OpenCL ICD registry value and Start Menu shortcut, both of which
+# live outside the install prefix and would otherwise survive uninstall.
+# Constructor's uninstall hook is `pre_uninstall` (Windows EXE/MSI, .bat only);
+# it receives %PREFIX%, so the marker file written by post_install is readable.
+pre_uninstall: pre_uninstall.bat
+
+# Offline pip wheels (zip built by build_installer.ps1; unpacked in post_install.bat).
+extra_files:
+  - pip_payload.zip
+  - criscross_gui.pyw
+  - create_shortcut.ps1
+  - criscross.ico
+
+# Branding for the installer wizard itself and the Add/Remove Programs entry.
+icon_image: criscross.ico
+
+conclusion_text: |
+  CRISCross is installed.
+
+  GUI: the CRISCross icon on your Desktop or in the Start Menu (or run
+  CRISCross-GUI.bat in the install folder Scripts).
+
+  Command line:
+
+    criscross predict --demo --out preds.csv
+
+  Genome scanning uses the bundled Intel CPU OpenCL runtime.

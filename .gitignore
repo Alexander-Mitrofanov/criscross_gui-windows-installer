@@ -1,0 +1,12 @@
+new_instructions/
+criscross/dist/
+criscross/**/__pycache__/
+criscross/.pytest_cache/
+installer/wheelhouse/*
+!installer/wheelhouse/.gitkeep
+installer/pip_payload.zip
+installer/*.exe
+installer/installer_pkgs/
+**/__pycache__/
+*.pyc
+.DS_Store

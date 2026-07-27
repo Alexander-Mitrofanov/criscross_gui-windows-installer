@@ -1,0 +1,138 @@
+name: windows-installer
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths:
+      - "installer/**"
+      - "criscross/**"
+      - ".github/workflows/windows-installer.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout packaging repo
+        uses: actions/checkout@v4
+
+      - name: Set up Miniconda (Python 3.11)
+        uses: conda-incubator/setup-miniconda@v3
+        with:
+          auto-activate-base: true
+          activate-environment: base
+          python-version: "3.11"
+          miniconda-version: latest
+          channels: conda-forge
+          channel-priority: strict
+
+      - name: Build criscross wheel
+        shell: pwsh
+        working-directory: criscross
+        run: |
+          conda install -y -n base pip build
+          python --version
+          python -m pip install --upgrade pip build
+          # Verify the cas-offinder binary exists before building.
+          $bin = "src\criscross\_cas_offinder\cas-offinder_windows_x86-64.exe"
+          if (-not (Test-Path $bin)) {
+            throw "cas-offinder_windows_x86-64.exe is missing from $bin. Commit the binary before building the wheel."
+          }
+          python -m build --wheel
+          # Verify the binary was included in the wheel.
+          $whl = Get-ChildItem dist -Filter "criscross-*.whl" | Select-Object -First 1
+          Write-Host "Built wheel: $($whl.Name)"
+          $contents = & python -m zipfile -l $whl.FullName | Out-String
+          if ($contents -notmatch "cas-offinder_windows_x86-64") {
+            throw "cas-offinder binary NOT found inside wheel $($whl.Name)"
+          }
+          Write-Host "cas-offinder binary confirmed inside wheel."
+          if ($whl.Name -notmatch "cp31[0-9]|py3-none-any") {
+            throw "unexpected wheel tag for Python 3.11 installer: $($whl.Name)"
+          }
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          pwsh -File installer/build_installer.ps1 -PythonVersion "3.11"
+          Get-ChildItem installer -Filter "*.exe" | Format-Table Name, @{N='MB';E={[math]::Round($_.Length/1MB,1)}}
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: CRISCross-Windows-x86_64-installer
+          path: installer/*Windows*x86_64*.exe
+          if-no-files-found: error
+          retention-days: 5
+
+      - name: Silent-install smoke test
+        shell: pwsh
+        env:
+          CONDA_VERBOSITY: "3"
+        run: |
+          $installer = Get-ChildItem installer -Filter "*Windows*x86_64*.exe" | Select-Object -First 1
+          if ($null -eq $installer) { throw "installer exe not found" }
+          $prefix = "C:\criscross_ci"
+          if (Test-Path $prefix) { Remove-Item -Recurse -Force $prefix }
+          $proc = Start-Process -FilePath $installer.FullName -ArgumentList @(
+            "/S", "/InstallationType=JustMe", "/AddToPath=0", "/D=$prefix"
+          ) -Wait -PassThru -NoNewWindow
+          $log = Join-Path $prefix "install.log"
+          if (Test-Path $log) { Get-Content $log -Tail 100 }
+          if ($proc.ExitCode -ne 0) { throw "silent install failed (exit $($proc.ExitCode))" }
+          if (-not (Test-Path $prefix)) { throw "install prefix missing: $prefix" }
+          if (-not (Test-Path (Join-Path $prefix "Scripts\criscross.exe"))) {
+            throw "criscross.exe missing after install"
+          }
+          pwsh -File installer/smoke_installed.ps1 -Prefix $prefix
+
+      - name: Unit tests (against the installed package)
+        shell: pwsh
+        run: |
+          # Run the suite with the prefix's own interpreter: it already has torch,
+          # pandas and pyfaidx, and this tests exactly what users receive rather
+          # than a separately-resolved environment.
+          $prefix = "C:\criscross_ci"
+          $python = Join-Path $prefix "python.exe"
+          if (-not (Test-Path $python)) { throw "installed python not found: $python" }
+          # torchmetrics is a test-only dependency (the AUPRC test and the CLI's
+          # optional metric); it is deliberately not in the installer payload.
+          & $python -m pip install --quiet "pytest>=7" "torchmetrics>=1.0"
+          if ($LASTEXITCODE -ne 0) { throw "pip install test deps failed" }
+          & $python -c "import criscross, pathlib; print('testing installed:', pathlib.Path(criscross.__file__).parent)"
+          & $python -m pytest criscross/tests -q
+          if ($LASTEXITCODE -ne 0) { throw "pytest failed" }
+
+      - name: Upload to GitHub Release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = (Get-ChildItem installer -Filter "*Windows*x86_64*.exe" | Select-Object -First 1).FullName
+          # Read version from construct.yaml so there is a single source of truth.
+          $version = (Get-Content installer/construct.yaml |
+            Where-Object { $_ -match '^\s*version\s*:' } |
+            Select-Object -First 1) -replace '.*version\s*:\s*', '' -replace '\s', ''
+          if (-not $version) { throw "Could not parse version from installer/construct.yaml" }
+          $tag = "windows-installer-v$version"
+          Write-Host "Release tag: $tag"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            $notes = @(
+              "Constructor-based Windows installer for CRISCross.",
+              "",
+              "GUI: Start Menu > CRISCross, or run Scripts\CRISCross-GUI.bat for genome/guide FASTA scans.",
+              "CLI: criscross predict --demo --out preds.csv",
+              "",
+              "Default install: %USERPROFILE%\criscross"
+            ) -join "`n"
+            gh release create $tag $exe --title "CRISCross Windows installer" --notes $notes
+          } else {
+            gh release upload $tag $exe --clobber
+          }
